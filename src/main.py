@@ -5,7 +5,7 @@ from src.features import add_time_features
 from src.model import TaxiFareModel
 
 # Глобальная переменная
-DATA_PATH = "data/main.csv"
+DATA_PATH = "data/uber.csv"
 
 # Загрузка и обработка данных
 raw_data = load_data(DATA_PATH)
