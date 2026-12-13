@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# Бинарный артефакт модели не храним в git, а метрики фиксируем.
+artifacts/*.joblib
+
+# Данные версионируются через DVC, а не git.
+/data/uber.csv
