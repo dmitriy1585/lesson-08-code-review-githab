@@ -73,18 +73,25 @@ def clean_data(data: pd.DataFrame, config: DataConfig | None = None) -> pd.DataF
     data = data.dropna()
 
     # Обработка аномалий координат: оставляем точки в пределах NYC.
-    lat_columns = [c for c in data.columns if "latitude" in c]
-    lon_columns = [c for c in data.columns if "longitude" in c]
     mask = pd.Series(True, index=data.index)
-    for column in lat_columns:
-        mask &= data[column].between(config.min_latitude, config.max_latitude)
-    for column in lon_columns:
-        mask &= data[column].between(config.min_longitude, config.max_longitude)
+    for column in config.latitude_columns:
+        if column in data.columns:
+            mask &= data[column].between(config.min_latitude, config.max_latitude)
+    for column in config.longitude_columns:
+        if column in data.columns:
+            mask &= data[column].between(config.min_longitude, config.max_longitude)
     data = data.loc[mask]
 
-    # Аномальные тарифы: отрицательная или нулевая стоимость поездки.
+    # Аномальные тарифы: отсекаем значения вне допустимого диапазона
+    # (отрицательные/нулевые и экстремальные выбросы).
     if config.target_column in data.columns:
-        data = data.loc[data[config.target_column] > 0]
+        data = data.loc[
+            data[config.target_column].between(
+                config.min_fare_amount,
+                config.max_fare_amount,
+                inclusive="right",
+            )
+        ]
 
     logger.info("Очистка данных: %d -> %d строк", before, len(data))
     return data

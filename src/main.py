@@ -15,7 +15,6 @@ from src.config import (
     ModelConfig,
 )
 from src.data import clean_data, load_data, split_data, validate_data
-from src.features import add_time_features
 from src.metrics import build_metrics_report, save_json
 from src.model import TaxiFareModel
 
@@ -47,23 +46,21 @@ def run_pipeline(
     clean = clean_data(raw_data, data_config)
     validate_data(clean, data_config)
 
-    # 2. Построение признаков.
-    processed_data = add_time_features(clean)
+    # 2. Разбиение на выборки. Построение признаков выполняет пайплайн,
+    #    поэтому колонка с датой/временем передаётся как есть.
+    X_train, X_test, y_train, y_test = split_data(clean, data_config)
 
-    # 3. Разбиение на выборки.
-    X_train, X_test, y_train, y_test = split_data(processed_data, data_config)
-
-    # 4. Подбор гиперпараметров и обучение.
+    # 3. Подбор гиперпараметров и обучение (пайплайн: признаки + модель).
     model = TaxiFareModel(model_config)
     model.tune(X_train, y_train)
     model.fit(X_train, y_train)
     best_params = model.best_params_
 
-    # 5. Оценка качества.
+    # 4. Оценка качества.
     r2 = model.score(X_test, y_test)
     metrics = {"r2": r2}
 
-    # 6. Сохранение модели и метрик рядом с ней.
+    # 5. Сохранение модели и метрик рядом с ней.
     model.save(artifact_config.model_path)
     try:
         dataset_path = str(
@@ -76,7 +73,7 @@ def run_pipeline(
         params=best_params,
         dataset={
             "path": dataset_path,
-            "n_samples": len(processed_data),
+            "n_samples": len(clean),
             "n_features": X_train.shape[1],
             "train_size": len(X_train),
             "test_size": len(X_test),

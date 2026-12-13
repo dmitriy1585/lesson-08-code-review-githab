@@ -9,15 +9,19 @@ import numpy as np
 import pandas as pd
 from sklearn.ensemble import GradientBoostingRegressor
 from sklearn.model_selection import GridSearchCV
+from sklearn.pipeline import Pipeline
 
 from src.config import ModelConfig
+from src.features import TimeFeaturesTransformer
 
 
 class TaxiFareModel:
-    """Обёртка над GradientBoostingRegressor.
+    """Обёртка над ``Pipeline`` из предобработки и регрессора.
 
-    Инкапсулирует обучение, подбор гиперпараметров, оценку качества
-    и сохранение/загрузку модели.
+    Включает построение признаков времени и ``GradientBoostingRegressor``
+    в один ``sklearn``-пайплайн. Сохраняется целиком, поэтому на инференсе
+    предобработка гарантированно совпадает с обучением (нет
+    training/serving skew).
 
     Args:
         config: Конфигурация модели; по умолчанию ``ModelConfig()``.
@@ -32,42 +36,47 @@ class TaxiFareModel:
 
         """
         self.config = config or ModelConfig()
-        self.model: GradientBoostingRegressor | None = None
+        self.pipeline: Pipeline | None = None
         self.best_params_: dict = {}
 
-    def _build_estimator(
-        self, params: dict | None = None
-    ) -> GradientBoostingRegressor:
-        """Создаёт необученный оценщик с фиксированным random_state.
+    def _build_pipeline(self, params: dict | None = None) -> Pipeline:
+        """Создаёт необученный пайплайн «предобработка + модель».
 
         Args:
-            params: Гиперпараметры, которые нужно применить к оценщику.
+            params: Гиперпараметры регрессора (без префикса ``model__``).
 
         Returns:
-            Необученный ``GradientBoostingRegressor``.
+            Необученный ``Pipeline``.
 
         """
-        estimator = GradientBoostingRegressor(random_state=self.config.random_state)
+        regressor = GradientBoostingRegressor(
+            random_state=self.config.random_state
+        )
         if params:
-            estimator.set_params(**params)
-        return estimator
+            regressor.set_params(**params)
+        return Pipeline(
+            steps=[
+                ("features", TimeFeaturesTransformer()),
+                ("model", regressor),
+            ]
+        )
 
     def tune(
         self, X: pd.DataFrame, y: pd.Series, sample_size: int | None = None
     ) -> dict:
-        """Подбирает гиперпараметры модели через GridSearchCV.
+        """Подбирает гиперпараметры регрессора через GridSearchCV.
 
         Найденные параметры сохраняются в ``self.best_params_``, чтобы
         последующий вызов :meth:`fit` обучил модель именно с ними.
 
         Args:
-            X: Матрица признаков.
+            X: Матрица признаков (с исходной колонкой даты/времени).
             y: Целевая переменная.
             sample_size: Размер подвыборки для ускорения поиска;
                 по умолчанию берётся из конфигурации.
 
         Returns:
-            Словарь лучших найденных гиперпараметров.
+            Словарь лучших найденных гиперпараметров (без префикса).
 
         """
         sample_size = sample_size or self.config.tuning_sample_size
@@ -75,41 +84,49 @@ class TaxiFareModel:
             X = X.sample(n=sample_size, random_state=self.config.random_state)
             y = y.loc[X.index]
 
+        # Параметры регрессора в составе пайплайна адресуются через "model__".
+        param_grid = {
+            f"model__{name}": values
+            for name, values in self.config.param_grid.items()
+        }
         search = GridSearchCV(
-            estimator=self._build_estimator(),
-            param_grid=self.config.param_grid,
+            estimator=self._build_pipeline(),
+            param_grid=param_grid,
             cv=self.config.cv,
             scoring=self.config.scoring,
             n_jobs=-1,
         )
         search.fit(X, y)
-        self.best_params_ = dict(search.best_params_)
-        self.model = search.best_estimator_
+        self.best_params_ = {
+            name.removeprefix("model__"): value
+            for name, value in search.best_params_.items()
+        }
+        self.pipeline = search.best_estimator_
         return self.best_params_
 
     def fit(self, X: pd.DataFrame, y: pd.Series) -> TaxiFareModel:
-        """Обучает модель на переданных данных.
+        """Обучает пайплайн на переданных данных.
 
         Если ранее был вызван :meth:`tune`, обучение идёт с найденными
         гиперпараметрами; иначе — с параметрами по умолчанию.
 
         Args:
-            X: Матрица признаков.
+            X: Матрица признаков (с исходной колонкой даты/времени).
             y: Целевая переменная.
 
         Returns:
             Обученная модель (self).
 
         """
-        self.model = self._build_estimator(self.best_params_ or None)
-        self.model.fit(X, y)
+        self.pipeline = self._build_pipeline(self.best_params_ or None)
+        self.pipeline.fit(X, y)
         return self
 
     def predict(self, X: pd.DataFrame) -> np.ndarray:
         """Возвращает предсказания модели.
 
         Args:
-            X: Матрица признаков.
+            X: Матрица признаков (с исходной колонкой даты/времени).
 
         Returns:
             Массив предсказанных значений.
@@ -118,15 +135,15 @@ class TaxiFareModel:
             RuntimeError: Если модель ещё не обучена.
 
         """
-        if self.model is None:
+        if self.pipeline is None:
             raise RuntimeError("Модель не обучена: сначала вызовите fit/tune")
-        return self.model.predict(X)
+        return self.pipeline.predict(X)
 
     def score(self, X: pd.DataFrame, y: pd.Series) -> float:
         """Считает метрику R² на переданных данных.
 
         Args:
-            X: Матрица признаков.
+            X: Матрица признаков (с исходной колонкой даты/времени).
             y: Истинные значения.
 
         Returns:
@@ -136,12 +153,12 @@ class TaxiFareModel:
             RuntimeError: Если модель ещё не обучена.
 
         """
-        if self.model is None:
+        if self.pipeline is None:
             raise RuntimeError("Модель не обучена: сначала вызовите fit/tune")
-        return float(self.model.score(X, y))
+        return float(self.pipeline.score(X, y))
 
     def save(self, path: str | Path) -> None:
-        """Сохраняет модель на диск.
+        """Сохраняет пайплайн целиком на диск.
 
         Args:
             path: Путь для сохранения (joblib).
@@ -149,19 +166,19 @@ class TaxiFareModel:
         """
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
-        joblib.dump(self.model, path)
+        joblib.dump(self.pipeline, path)
 
     @classmethod
     def load(cls, path: str | Path) -> TaxiFareModel:
-        """Загружает модель с диска.
+        """Загружает пайплайн с диска.
 
         Args:
             path: Путь к сохранённой модели.
 
         Returns:
-            Экземпляр модели с загруженным оценщиком.
+            Экземпляр модели с загруженным пайплайном.
 
         """
         instance = cls()
-        instance.model = joblib.load(Path(path))
+        instance.pipeline = joblib.load(Path(path))
         return instance

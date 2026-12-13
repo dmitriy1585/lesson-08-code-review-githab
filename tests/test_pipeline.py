@@ -34,8 +34,11 @@ def test_run_pipeline_smoke(tmp_path: Path) -> None:
 
     # Сохранённые параметры должны совпадать с обученной моделью.
     loaded = TaxiFareModel.load(artifact_config.model_path)
-    actual = loaded.model.get_params()
+    actual = loaded.pipeline.named_steps["model"].get_params()
     for name, value in saved["params"].items():
         assert actual[name] == value, (
             f"Сохранённый параметр '{name}' не соответствует модели"
         )
+
+    # Сохранённый пайплайн сам строит признаки из «сырых» данных.
+    assert "features" in loaded.pipeline.named_steps

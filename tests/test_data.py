@@ -59,6 +59,16 @@ def test_clean_data_removes_non_positive_fare(raw_data: pd.DataFrame) -> None:
     assert (cleaned["fare_amount"] > 0).all()
 
 
+def test_clean_data_removes_extreme_fare_outliers(
+    raw_data: pd.DataFrame,
+) -> None:
+    config = DataConfig()
+    cleaned = clean_data(raw_data, config)
+    assert (
+        cleaned["fare_amount"] <= config.max_fare_amount
+    ).all()
+
+
 def test_validate_data_raises_on_nan() -> None:
     bad = pd.DataFrame({"fare_amount": [1.0, None], "hour": [1, 2]})
     with pytest.raises(DataValidationError):

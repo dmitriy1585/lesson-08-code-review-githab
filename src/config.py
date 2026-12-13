@@ -23,12 +23,24 @@ class DataConfig:
     random_state: int = 42
     # Служебные колонки, которые не являются признаками.
     drop_columns: tuple[str, ...] = ("Unnamed: 0", "key")
-    # Допустимые границы координат (примерный bounding box NYC),
-    # всё за его пределами считаем аномалией.
+    # Колонки-координаты перечислены явно (а не угадываются по подстроке).
+    latitude_columns: tuple[str, ...] = (
+        "pickup_latitude",
+        "dropoff_latitude",
+    )
+    longitude_columns: tuple[str, ...] = (
+        "pickup_longitude",
+        "dropoff_longitude",
+    )
+    # Границы координат заданы именованными полями (bounding box NYC).
     min_latitude: float = 40.5
     max_latitude: float = 41.0
     min_longitude: float = -74.3
     max_longitude: float = -73.6
+    # Границы допустимого тарифа: отсекаем отрицательные/нулевые
+    # и экстремально большие выбросы целевой переменной.
+    min_fare_amount: float = 0.0
+    max_fare_amount: float = 500.0
 
 
 @dataclass(frozen=True)
