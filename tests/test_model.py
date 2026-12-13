@@ -6,6 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from src.config import ModelConfig
 from src.model import TaxiFareModel
 
 
@@ -63,3 +64,24 @@ def test_save_and_load(
     np.testing.assert_allclose(
         loaded.predict(features), model.predict(features)
     )
+
+
+def test_fit_after_tune_uses_best_params(
+    toy_dataset: tuple[pd.DataFrame, pd.Series],
+) -> None:
+    """Регрессионный тест: fit() не должен выбрасывать параметры из tune()."""
+    features, target = toy_dataset
+    config = ModelConfig(
+        param_grid={"n_estimators": [300], "max_depth": [4]},
+        tuning_sample_size=1000,
+        cv=2,
+    )
+    model = TaxiFareModel(config)
+    best_params = model.tune(features, target)
+    model.fit(features, target)
+
+    actual = model.model.get_params()
+    for name, value in best_params.items():
+        assert actual[name] == value, (
+            f"Параметр '{name}' из tune() не применился к модели после fit()"
+        )

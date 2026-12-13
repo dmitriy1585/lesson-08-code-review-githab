@@ -8,6 +8,7 @@ from pathlib import Path
 
 from src.config import ArtifactConfig, DataConfig, ModelConfig
 from src.main import run_pipeline
+from src.model import TaxiFareModel
 
 
 def test_run_pipeline_smoke(tmp_path: Path) -> None:
@@ -30,3 +31,11 @@ def test_run_pipeline_smoke(tmp_path: Path) -> None:
     assert saved["metrics"]["r2"] == report["metrics"]["r2"]
     assert "dataset" in saved
     assert saved["dataset"]["random_state"] == data_config.random_state
+
+    # Сохранённые параметры должны совпадать с обученной моделью.
+    loaded = TaxiFareModel.load(artifact_config.model_path)
+    actual = loaded.model.get_params()
+    for name, value in saved["params"].items():
+        assert actual[name] == value, (
+            f"Сохранённый параметр '{name}' не соответствует модели"
+        )

@@ -55,8 +55,9 @@ def run_pipeline(
 
     # 4. Подбор гиперпараметров и обучение.
     model = TaxiFareModel(model_config)
-    best_params = model.tune(X_train, y_train)
+    model.tune(X_train, y_train)
     model.fit(X_train, y_train)
+    best_params = model.best_params_
 
     # 5. Оценка качества.
     r2 = model.score(X_test, y_test)
@@ -87,7 +88,6 @@ def run_pipeline(
     save_json(best_params, artifact_config.params_path)
 
     logger.info("R² на тестовой выборке: %.4f", r2)
-    print(f"R²: {r2:.4f}")
     return report
 
 

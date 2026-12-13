@@ -33,15 +33,32 @@ class TaxiFareModel:
         """
         self.config = config or ModelConfig()
         self.model: GradientBoostingRegressor | None = None
+        self.best_params_: dict = {}
 
-    def _build_estimator(self) -> GradientBoostingRegressor:
-        """Создаёт необученный оценщик с фиксированным random_state."""
-        return GradientBoostingRegressor(random_state=self.config.random_state)
+    def _build_estimator(
+        self, params: dict | None = None
+    ) -> GradientBoostingRegressor:
+        """Создаёт необученный оценщик с фиксированным random_state.
+
+        Args:
+            params: Гиперпараметры, которые нужно применить к оценщику.
+
+        Returns:
+            Необученный ``GradientBoostingRegressor``.
+
+        """
+        estimator = GradientBoostingRegressor(random_state=self.config.random_state)
+        if params:
+            estimator.set_params(**params)
+        return estimator
 
     def tune(
         self, X: pd.DataFrame, y: pd.Series, sample_size: int | None = None
     ) -> dict:
         """Подбирает гиперпараметры модели через GridSearchCV.
+
+        Найденные параметры сохраняются в ``self.best_params_``, чтобы
+        последующий вызов :meth:`fit` обучил модель именно с ними.
 
         Args:
             X: Матрица признаков.
@@ -66,11 +83,15 @@ class TaxiFareModel:
             n_jobs=-1,
         )
         search.fit(X, y)
+        self.best_params_ = dict(search.best_params_)
         self.model = search.best_estimator_
-        return dict(search.best_params_)
+        return self.best_params_
 
     def fit(self, X: pd.DataFrame, y: pd.Series) -> TaxiFareModel:
         """Обучает модель на переданных данных.
+
+        Если ранее был вызван :meth:`tune`, обучение идёт с найденными
+        гиперпараметрами; иначе — с параметрами по умолчанию.
 
         Args:
             X: Матрица признаков.
@@ -80,7 +101,7 @@ class TaxiFareModel:
             Обученная модель (self).
 
         """
-        self.model = self._build_estimator()
+        self.model = self._build_estimator(self.best_params_ or None)
         self.model.fit(X, y)
         return self
 
